@@ -3,6 +3,9 @@ on:
   schedule:
     - cron: "37 4 * * *"
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [flake.lock]
 concurrency:
   group: update-flake-inputs
   cancel-in-progress: true
@@ -49,33 +52,11 @@ jobs:
             if (!res.ok) { console.error(`open PR: HTTP ${res.status}`); process.exitCode = 1; }
           })();'
           git switch -
-      - name: Update flake inputs (the pinned mirror's flake, from this forge; a copied action dir loses its git worktree)
+      - name: The forge over ci-bot's token, and every forge endo's lock reads, then endo's one updater (update-inputs, endo docs/shipping.md)
         env:
           GITEA_TOKEN: ${{ secrets.CI_BOT_TOKEN }}
         run: |
-          host="${GITHUB_SERVER_URL#*://}"; host="${host%/}"
-          nix --extra-experimental-features 'nix-command flakes' run \
-            "git+${GITHUB_SERVER_URL%/}/mirrors/update-flake-inputs-gitea?rev=49f6b1006a8e9a284511911fa46240c39d4bac69#update-flake-inputs" -- \
-            --gitea-url "$GITHUB_SERVER_URL" --gitea-token "$GITEA_TOKEN" --gitea-repository "$GITHUB_REPOSITORY" \
-            --exclude-patterns 'flake.nix#predecessor' --base-branch main --branch-suffix '' \
-            --git-author-name ci-bot --git-author-email "ci-bot@$host" \
-            --git-committer-name ci-bot --git-committer-email "ci-bot@$host" \
-            --auto-merge --merge-style default
-      - name: Queue the updater's PRs (the queue/merge label; ci-bot is not on the merge whitelist)
-        env:
-          GITEA_TOKEN: ${{ secrets.CI_BOT_TOKEN }}
-        run: |
-          node -e '
-          const api = `${process.env.GITHUB_SERVER_URL}/api/v1/repos/${process.env.GITHUB_REPOSITORY}`;
-          const headers = { Authorization: `token ${process.env.GITEA_TOKEN}`, "Content-Type": "application/json" };
-          (async () => {
-            const prs = await (await fetch(`${api}/pulls?state=open&limit=50`, { headers })).json();
-            for (const pr of prs.filter((p) => p.user.login === "ci-bot")) {
-              const res = await fetch(`${api}/issues/${pr.number}/labels`, { method: "POST", headers, body: JSON.stringify({ labels: ["queue/merge"] }) });
-              const labels = await res.json();
-              if (!Array.isArray(labels) || !labels.some((l) => l.name === "queue/merge")) {
-                console.error(`#${pr.number}: the queue/merge label did not stick`);
-                process.exitCode = 1;
-              }
-            }
-          })();'
+          forge="${GITHUB_SERVER_URL%%://*}://ci-bot:${GITEA_TOKEN}@${GITHUB_SERVER_URL#*://}"
+          endo_lock=$(node -e 'fetch(process.argv[1], { headers: { Authorization: `token ${process.env.GITEA_TOKEN}` } }).then((r) => r.text()).then((t) => process.stdout.write(t))' "$GITHUB_SERVER_URL/api/v1/repos/eklipsetech/endo/raw/flake.lock")
+          for src in ssh://forgejo@forge/ $(echo "$endo_lock" | cat - flake.nix flake.lock dev/flake.nix dev/flake.lock | grep -ohE 'ssh://forgejo@[^/"[:space:]]+/' | sort -u); do git config --global --add url."${forge%/}/".insteadOf "$src"; done
+          nix --extra-experimental-features 'nix-command flakes' run 'git+ssh://forgejo@forge/eklipsetech/endo?ref=main#update-inputs'
