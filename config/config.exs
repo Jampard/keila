@@ -137,8 +137,8 @@ config :swoosh, :api_client, Swoosh.ApiClient.Req
 
 # Import environment specific config. This must remain at the bottom
 # of this file so it overrides the configuration defined above.
-# The source of this build (AGPL §13), fixed into a release when it is built; runtime.exs lets
-# KEILA_SOURCE_URL and KEILA_SOURCE_REVISION at boot override it.
+# The source of this build (AGPL §13): the URL is fixed into the release; the revision comes from
+# KEILA_SOURCE_REVISION at boot (runtime.exs), so the release is the same drv for every commit.
 config :keila, KeilaWeb.SourceLink,
   url: System.get_env("KEILA_SOURCE_URL"),
   revision: System.get_env("KEILA_SOURCE_REVISION")

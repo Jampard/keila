@@ -115,13 +115,12 @@ let
     # fast_html's Makefile runs cmake itself; the setup hook would hijack mixRelease's configurePhase.
     dontUseCmakeConfigure = true;
 
-    # config.exs reads KEILA_SOURCE_* into the release, so the native service links its source too.
+    # The revision stays out of the drv (CI builds a queue merge commit, clans the landed one): the host sets it at boot from passthru.sourceRevision.
     env = {
       MIX_ESBUILD_PATH = lib.getExe pkgs.esbuild;
       RUSTLER_PRECOMPILED_GLOBAL_CACHE_PATH = mjmlNif;
       KEILA_SOURCE_URL = sourceUrl;
-    }
-    // lib.optionalAttrs (revision != null) { KEILA_SOURCE_REVISION = revision; };
+    };
 
     # assets/package.json resolves phoenix* as file:../deps/*, so the deps must be in place before npm runs.
     postPatch = ''
@@ -141,7 +140,10 @@ let
       install -Dm644 LICENSE.md NOTICE -t "$out/share/licenses/keila"
     '';
 
-    passthru.erlangVersion = beam.erlang.version;
+    passthru = {
+      erlangVersion = beam.erlang.version;
+      sourceRevision = revision;
+    };
   };
 
   # A test-only dep's precompiled NIF, downloaded at compile time; the hashes are its checksum.exs.
