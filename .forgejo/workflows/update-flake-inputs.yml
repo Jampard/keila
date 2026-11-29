@@ -28,6 +28,27 @@ jobs:
           for src in $srcs; do git config --global --add url."$forge".insteadOf "$src"; done
           git config --global user.email "ci-bot@${server#*://}"
           git config --global user.name "ci-bot"
+      - name: Sync nixpkgs to the rev toolchain locks, as its own PR (the updater below leaves a rev-pinned input alone)
+        env:
+          CI_BOT_TOKEN: ${{ secrets.CI_BOT_TOKEN }}
+        run: |
+          rev=$(node .forgejo/scripts/toolchain-nixpkgs-rev.mjs)
+          sed -i -E "s|github:NixOS/nixpkgs/[0-9a-f]{40}|github:NixOS/nixpkgs/$rev|" flake.nix
+          nix --extra-experimental-features 'nix-command flakes' flake lock
+          if git diff --quiet flake.nix flake.lock; then exit 0; fi
+          git switch -C update-nixpkgs
+          git commit -m "Sync nixpkgs to toolchain (${rev:0:12})" flake.nix flake.lock
+          git push --force origin update-nixpkgs
+          node -e '
+          const api = `${process.env.GITHUB_SERVER_URL.replace(/\/$/, "")}/api/v1/repos/${process.env.GITHUB_REPOSITORY}`;
+          const headers = { Authorization: `token ${process.env.CI_BOT_TOKEN}`, "Content-Type": "application/json" };
+          (async () => {
+            const open = await (await fetch(`${api}/pulls?state=open&limit=50`, { headers })).json();
+            if (open.some((p) => p.head.ref === "update-nixpkgs")) return;
+            const res = await fetch(`${api}/pulls`, { method: "POST", headers, body: JSON.stringify({ title: "Sync nixpkgs to toolchain", head: "update-nixpkgs", base: "main" }) });
+            if (!res.ok) { console.error(`open PR: HTTP ${res.status}`); process.exitCode = 1; }
+          })();'
+          git switch -
       - name: Update flake inputs (the pinned mirror's flake, from this forge; a copied action dir loses its git worktree)
         env:
           GITEA_TOKEN: ${{ secrets.CI_BOT_TOKEN }}

@@ -1,0 +1,25 @@
+name: nixpkgs matches toolchain
+on:
+  pull_request:
+    types: [opened, reopened, synchronize]
+  push:
+    branches: ["gitea-mq/**"]
+  schedule:
+    - cron: "17 5 * * *"
+jobs:
+  nixpkgs-matches-toolchain:
+    runs-on: nix
+    steps:
+      - uses: mirrors/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - name: flake.lock's nixpkgs is the rev toolchain locks (else clans recompile keila instead of substituting CI's build)
+        env:
+          CI_BOT_TOKEN: ${{ secrets.CI_BOT_TOKEN }}
+        run: |
+          want=$(node .forgejo/scripts/toolchain-nixpkgs-rev.mjs)
+          have=$(node -e 'const l = JSON.parse(require("fs").readFileSync("flake.lock", "utf8")); console.log(l.nodes[l.nodes[l.root].inputs.nixpkgs].locked.rev)')
+          if [ "$have" != "$want" ]; then
+            echo "flake.lock pins nixpkgs $have; toolchain locks $want. The update-flake-inputs workflow syncs it." >&2
+            exit 1
+          fi
