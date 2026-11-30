@@ -430,6 +430,10 @@ if config_env() == :prod do
     config :keila, :disable_tz_updates, true
   end
 
+  if System.get_env("KEILA_SKIP_STARTUP_INIT") in [1, "1", "true", "TRUE"] do
+    config :keila, skip_migrations: true
+  end
+
   # Precedence Bulk Header
   if System.get_env("DISABLE_PRECEDENCE_HEADER") in [1, "1", "true", "TRUE"] do
     config(:keila, Keila.Mailings, enable_precedence_header: false)
