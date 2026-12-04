@@ -36,7 +36,7 @@ jobs:
           CI_BOT_TOKEN: ${{ secrets.CI_BOT_TOKEN }}
         run: |
           rev=$(node .forgejo/scripts/toolchain-nixpkgs-rev.mjs)
-          sed -i -E "s|github:NixOS/nixpkgs/[0-9a-f]{40}|github:NixOS/nixpkgs/$rev|" flake.nix
+          node -e 'const fs = require("fs"); fs.writeFileSync("flake.nix", fs.readFileSync("flake.nix", "utf8").replace(/github:NixOS\/nixpkgs\/[0-9a-f]{40}/, `github:NixOS/nixpkgs/${process.argv[1]}`))' "$rev"
           nix --extra-experimental-features 'nix-command flakes' flake lock
           if git diff --quiet flake.nix flake.lock; then exit 0; fi
           git switch -C update-nixpkgs
@@ -57,6 +57,13 @@ jobs:
           GITEA_TOKEN: ${{ secrets.CI_BOT_TOKEN }}
         run: |
           forge="${GITHUB_SERVER_URL%%://*}://ci-bot:${GITEA_TOKEN}@${GITHUB_SERVER_URL#*://}"
-          endo_lock=$(node -e 'fetch(process.argv[1], { headers: { Authorization: `token ${process.env.GITEA_TOKEN}` } }).then((r) => r.text()).then((t) => process.stdout.write(t))' "$GITHUB_SERVER_URL/api/v1/repos/eklipsetech/endo/raw/flake.lock")
-          for src in ssh://forgejo@forge/ $(echo "$endo_lock" | cat - flake.nix flake.lock dev/flake.nix dev/flake.lock | grep -ohE 'ssh://forgejo@[^/"[:space:]]+/' | sort -u); do git config --global --add url."${forge%/}/".insteadOf "$src"; done
+          srcs=$(node -e '
+          const fs = require("fs");
+          (async () => {
+            const res = await fetch(`${process.env.GITHUB_SERVER_URL.replace(/\/$/, "")}/api/v1/repos/eklipsetech/endo/raw/flake.lock`, { headers: { Authorization: `token ${process.env.GITEA_TOKEN}` } });
+            if (!res.ok) throw new Error(`endo flake.lock: HTTP ${res.status}`);
+            const text = [await res.text(), ...["flake.nix", "flake.lock", "dev/flake.nix", "dev/flake.lock"].map((f) => fs.readFileSync(f, "utf8"))].join("\n");
+            console.log([...new Set(["ssh://forgejo@forge/", ...(text.match(/ssh:\/\/forgejo@[^\/"\s]+\//g) ?? [])])].join("\n"));
+          })();')
+          for src in $srcs; do git config --global --add url."${forge%/}/".insteadOf "$src"; done
           nix --extra-experimental-features 'nix-command flakes' run 'git+ssh://forgejo@forge/eklipsetech/endo?ref=main#update-inputs'
