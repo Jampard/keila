@@ -3,7 +3,7 @@
 
   inputs = {
     # Pinned to the rev eklipsetech/toolchain locks (the update workflow syncs it, nixpkgs-matches-toolchain guards it).
-    nixpkgs.url = "github:NixOS/nixpkgs/19cfded70b91ca0981373973c5b1efffdd4d6647";
+    nixpkgs.url = "github:NixOS/nixpkgs/478c8314389ef60a6286b825d8ab363ab62f73bd";
     flake-utils.url = "github:numtide/flake-utils";
     systems.url = "github:nix-systems/default";
   };
