@@ -20,6 +20,7 @@ jobs:
       - name: Private inputs over this forge's own URL with ci-bot's token, for every ssh forge the lock reads (none, by checks.public-inputs)
         env:
           CI_BOT_TOKEN: ${{ secrets.CI_BOT_TOKEN }}
+          CI_BOT_SIGNING_KEY: ${{ secrets.CI_BOT_SIGNING_KEY }}
         run: |
           server="${GITHUB_SERVER_URL%/}"
           forge="${server%%://*}://ci-bot:${CI_BOT_TOKEN}@${server#*://}/"
@@ -31,6 +32,11 @@ jobs:
           for src in $srcs; do git config --global --add url."$forge".insteadOf "$src"; done
           git config --global user.email "ci-bot@${server#*://}"
           git config --global user.name "ci-bot"
+          if [ -n "$CI_BOT_SIGNING_KEY" ]; then
+            key="$RUNNER_TEMP/ci-bot-signing" && printf '%s\n' "$CI_BOT_SIGNING_KEY" > "$key" && chmod 600 "$key"
+            git config --global gpg.ssh.program "$(nix --extra-experimental-features 'nix-command flakes' build --no-link --print-out-paths --inputs-from . nixpkgs#openssh^out)/bin/ssh-keygen"
+            git config --global gpg.format ssh && git config --global user.signingkey "$key" && git config --global commit.gpgsign true
+          else echo "no CI_BOT_SIGNING_KEY: ci-bot's commits go unsigned, so the queue holds their lock moves for an approval"; fi
       - name: Sync nixpkgs to the rev toolchain locks, as its own PR (the updater below leaves a rev-pinned input alone)
         env:
           CI_BOT_TOKEN: ${{ secrets.CI_BOT_TOKEN }}
@@ -55,6 +61,7 @@ jobs:
       - name: The forge over ci-bot's token, and every forge endo's lock reads, then endo's one updater (update-inputs, endo docs/shipping.md)
         env:
           GITEA_TOKEN: ${{ secrets.CI_BOT_TOKEN }}
+          CI_BOT_SIGNING_KEY: ${{ secrets.CI_BOT_SIGNING_KEY }}
         run: |
           forge="${GITHUB_SERVER_URL%%://*}://ci-bot:${GITEA_TOKEN}@${GITHUB_SERVER_URL#*://}"
           srcs=$(node -e '
