@@ -30,8 +30,8 @@
       let
         pkgs = nixpkgs.legacyPackages.${system};
         # nixpkgs moved elixir/erlang/hex from mixRelease/fetchMixDeps call args to
-        # callPackage-scope params; beam29Packages.overrideScope sets them instead.
-        scopedBeam = pkgs.beam29Packages.overrideScope (final: prev: { elixir = prev.elixir_1_20; });
+        # callPackage-scope params; overrideScope sets them instead. beam_minimal: no wx, so no webkitgtk/libsoup.
+        scopedBeam = pkgs.beam_minimal.packages.erlang_29.overrideScope (final: prev: { elixir = prev.elixir_1_20; });
         beam = scopedBeam // {
           mixRelease =
             args:
