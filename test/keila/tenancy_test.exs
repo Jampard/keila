@@ -266,6 +266,39 @@ defmodule Keila.TenancyTest do
       assert nil == Repo.get_by(Row, slug: "acme")
     end
 
+    test "a re-born slug's owner under a new sub takes over the purged owner's User" do
+      push!("acme", 1, "live", [member("s1")])
+      user_id = user_of("s1")
+      push!("acme", 2, "purged", [])
+
+      assert {:ok, :applied} =
+               push!("acme", 3, "live", [%{member("s2") | mail: "s1@shop.example.com"}])
+
+      assert subs("acme") == ["s2"]
+      assert user_of("s2") == user_id
+      assert nil == Repo.get_by(OidcIdentity, issuer: @issuer, subject: "s1")
+    end
+
+    test "a member re-created under a new sub with the same mail takes over its User" do
+      push!("acme", 1, "live", [member("s1")])
+      user_id = user_of("s1")
+
+      assert {:ok, :applied} =
+               push!("acme", 2, "live", [%{member("s2") | mail: "s1@shop.example.com"}])
+
+      assert subs("acme") == ["s2"]
+      assert user_of("s2") == user_id
+    end
+
+    test "a pushed User still live in another shop keeps its mail under its own sub" do
+      Tenancy.apply_state("other", state(1, "live", [member("s1")]))
+
+      assert {:error, {:malformed, "members[0].mail: belongs to another user"}} =
+               push!("acme", 1, "live", [%{member("s2") | mail: "s1@shop.example.com"}])
+
+      assert Repo.get_by(OidcIdentity, issuer: @issuer, subject: "s1")
+    end
+
     test "without exactly one pushed provider nothing is applied" do
       Application.put_env(:keila, Oidc, providers: [])
       assert {:error, :no_merchant_issuer} = push!("acme", 1, "live", [member("s1")])

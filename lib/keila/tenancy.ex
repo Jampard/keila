@@ -292,10 +292,11 @@ defmodule Keila.Tenancy do
   defp transition(held, next, iss) do
     held = ensure_shop(held, next.name)
     group_id = project_group_id(held.project_id)
+    shop = %{group_id: group_id, subs: Enum.map(next.members, & &1.sub)}
 
     keep =
       if next.state == "live",
-        do: Enum.map(next.members |> Enum.with_index(), &add_member(&1, iss, group_id)),
+        do: Enum.map(next.members |> Enum.with_index(), &add_member(&1, iss, shop)),
         else: []
 
     revoke_others(group_id, iss, keep)
@@ -336,8 +337,8 @@ defmodule Keila.Tenancy do
     Repo.delete_all(from(g in Group, where: g.id == ^group_id))
   end
 
-  defp add_member({member, i}, iss, group_id) do
-    user = upsert_member(member, iss, "members[#{i}].mail")
+  defp add_member({member, i}, iss, shop = %{group_id: group_id}) do
+    user = upsert_member(member, iss, shop, "members[#{i}].mail")
 
     # add_user_to_group/2 is idempotent by catching a unique violation, which aborts this transaction.
     with false <- Auth.user_in_group?(user.id, group_id),
@@ -348,17 +349,39 @@ defmodule Keila.Tenancy do
     user.id
   end
 
-  defp upsert_member(%{sub: sub, mail: mail}, iss, field) do
+  defp upsert_member(%{sub: sub, mail: mail}, iss, shop, field) do
     case Repo.get_by(OidcIdentity, issuer: iss, subject: sub) do
       %OidcIdentity{user_id: user_id} -> update_mail(Auth.get_user(user_id), mail, field)
-      nil -> relinked_or_created(iss, sub, mail, field)
+      nil -> relinked_or_created(iss, sub, mail, shop, field)
     end
   end
 
-  defp relinked_or_created(iss, sub, mail, field) do
-    case relink(iss, sub, mail) do
+  defp relinked_or_created(iss, sub, mail, shop, field) do
+    with :none <- relink(iss, sub, mail),
+         :none <- reissued(iss, sub, mail, shop) do
+      create_member(iss, sub, mail, field)
+    else
       {:ok, user} -> user
-      :none -> create_member(iss, sub, mail, field)
+    end
+  end
+
+  # The IdP re-created the person under a new sub, so its pushed User comes with it,
+  # but never one another shop still holds or this push still names.
+  defp reissued(iss, sub, mail, %{group_id: group_id, subs: subs}) do
+    with %User{} = user <-
+           Repo.one(from(u in User, where: fragment("lower(?) = lower(?)", u.email, ^mail))),
+         [%OidcIdentity{issuer: ^iss} = old] <-
+           Repo.all(from(i in OidcIdentity, where: i.user_id == ^user.id)),
+         false <- old.subject in subs,
+         false <-
+           user.id
+           |> shop_memberships()
+           |> where([_t, p], p.group_id != ^group_id)
+           |> Repo.exists?() do
+      old |> OidcIdentity.changeset(%{issuer: iss, subject: sub}) |> Repo.update!()
+      {:ok, user}
+    else
+      _not_reissued -> :none
     end
   end
 
