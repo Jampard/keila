@@ -1,7 +1,8 @@
 name: Update Flake Inputs
 on:
   schedule:
-    - cron: "37 4 * * *"
+    - cron: "47 3 * * *"
+      timezone: "Australia/Sydney"
   workflow_dispatch:
   push:
     branches: [main]
@@ -17,60 +18,14 @@ jobs:
         with:
           fetch-depth: 0
           token: ${{ secrets.CI_BOT_TOKEN }}
-      - name: Private inputs over this forge's own URL with ci-bot's token, for every ssh forge the lock reads (none, by checks.public-inputs)
-        env:
-          CI_BOT_TOKEN: ${{ secrets.CI_BOT_TOKEN }}
-          CI_BOT_SIGNING_KEY: ${{ secrets.CI_BOT_SIGNING_KEY }}
-        run: |
-          server="${GITHUB_SERVER_URL%/}"
-          forge="${server%%://*}://ci-bot:${CI_BOT_TOKEN}@${server#*://}/"
-          srcs=$(node -e '
-          const lock = JSON.parse(require("fs").readFileSync("flake.lock", "utf8"));
-          const urls = Object.values(lock.nodes).flatMap((n) => [n.locked?.url, n.original?.url]);
-          const forges = new Set(urls.map((u) => /^ssh:\/\/forgejo@[^/]+\//.exec(u ?? "")?.[0]).filter(Boolean));
-          console.log([...forges].join("\n"));')
-          for src in $srcs; do git config --global --add url."$forge".insteadOf "$src"; done
-          git config --global user.email "ci-bot@${server#*://}"
-          git config --global user.name "ci-bot"
-          if [ -n "$CI_BOT_SIGNING_KEY" ]; then
-            key="$RUNNER_TEMP/ci-bot-signing" && printf '%s\n' "$CI_BOT_SIGNING_KEY" > "$key" && chmod 600 "$key"
-            git config --global gpg.ssh.program "$(nix --extra-experimental-features 'nix-command flakes' build --no-link --print-out-paths --inputs-from . nixpkgs#openssh^out)/bin/ssh-keygen"
-            git config --global gpg.format ssh && git config --global user.signingkey "$key" && git config --global commit.gpgsign true
-          else echo "no CI_BOT_SIGNING_KEY: ci-bot's commits go unsigned, so the queue holds their lock moves for an approval"; fi
-      - name: Sync nixpkgs to the rev toolchain locks, as its own PR (the updater below leaves a rev-pinned input alone)
-        env:
-          CI_BOT_TOKEN: ${{ secrets.CI_BOT_TOKEN }}
-        run: |
-          rev=$(node .forgejo/scripts/toolchain-nixpkgs-rev.mjs)
-          node -e 'const fs = require("fs"); fs.writeFileSync("flake.nix", fs.readFileSync("flake.nix", "utf8").replace(/github:NixOS\/nixpkgs\/[0-9a-f]{40}/, `github:NixOS/nixpkgs/${process.argv[1]}`))' "$rev"
-          nix --extra-experimental-features 'nix-command flakes' flake lock
-          if git diff --quiet flake.nix flake.lock; then exit 0; fi
-          git switch -C update-nixpkgs
-          git commit -m "Sync nixpkgs to toolchain (${rev:0:12})" flake.nix flake.lock
-          git push --force origin update-nixpkgs
-          node -e '
-          const api = `${process.env.GITHUB_SERVER_URL.replace(/\/$/, "")}/api/v1/repos/${process.env.GITHUB_REPOSITORY}`;
-          const headers = { Authorization: `token ${process.env.CI_BOT_TOKEN}`, "Content-Type": "application/json" };
-          (async () => {
-            const open = await (await fetch(`${api}/pulls?state=open&limit=50`, { headers })).json();
-            if (open.some((p) => p.head.ref === "update-nixpkgs")) return;
-            const res = await fetch(`${api}/pulls`, { method: "POST", headers, body: JSON.stringify({ title: "Sync nixpkgs to toolchain", head: "update-nixpkgs", base: "main" }) });
-            if (!res.ok) { console.error(`open PR: HTTP ${res.status}`); process.exitCode = 1; }
-          })();'
-          git switch -
-      - name: The forge over ci-bot's token, and every forge endo's lock reads, then endo's one updater (update-inputs, endo docs/shipping.md)
+      - name: The forge over ci-bot's token, for every ssh forge this lock and endo's read, then endo's one updater, which rewrites this file from endo (endo docs/shipping.md)
         env:
           GITEA_TOKEN: ${{ secrets.CI_BOT_TOKEN }}
           CI_BOT_SIGNING_KEY: ${{ secrets.CI_BOT_SIGNING_KEY }}
+          ENDO_UPDATER: "git+ssh://forgejo@forge/eklipsetech/endo?ref=main#update-inputs"
         run: |
+          endo=${ENDO_UPDATER#*://*/}; endo=${endo%%[?#]*}; endo=${endo%.git}
           forge="${GITHUB_SERVER_URL%%://*}://ci-bot:${GITEA_TOKEN}@${GITHUB_SERVER_URL#*://}"
-          srcs=$(node -e '
-          const fs = require("fs");
-          (async () => {
-            const res = await fetch(`${process.env.GITHUB_SERVER_URL.replace(/\/$/, "")}/api/v1/repos/eklipsetech/endo/raw/flake.lock`, { headers: { Authorization: `token ${process.env.GITEA_TOKEN}` } });
-            if (!res.ok) throw new Error(`endo flake.lock: HTTP ${res.status}`);
-            const text = [await res.text(), ...["flake.nix", "flake.lock", "dev/flake.nix", "dev/flake.lock"].map((f) => fs.readFileSync(f, "utf8"))].join("\n");
-            console.log([...new Set(["ssh://forgejo@forge/", ...(text.match(/ssh:\/\/forgejo@[^\/"\s]+\//g) ?? [])])].join("\n"));
-          })();')
-          for src in $srcs; do git config --global --add url."${forge%/}/".insteadOf "$src"; done
-          nix --extra-experimental-features 'nix-command flakes' run 'git+ssh://forgejo@forge/eklipsetech/endo?ref=main#update-inputs'
+          endo_lock=$(node -e 'fetch(process.argv[1], { headers: { Authorization: `token ${process.env.GITEA_TOKEN}` } }).then((r) => r.text()).then((t) => process.stdout.write(t))' "$GITHUB_SERVER_URL/api/v1/repos/$endo/raw/flake.lock")
+          for src in ssh://forgejo@forge/ $(echo "$endo_lock" | cat - flake.nix flake.lock | grep -ohE 'ssh://forgejo@[^/"[:space:]]+/' | sort -u); do git config --global --add url."${forge%/}/".insteadOf "$src"; done
+          nix --extra-experimental-features 'nix-command flakes' run "$ENDO_UPDATER" --
