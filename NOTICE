@@ -33,6 +33,9 @@ Changes from upstream:
 - Source link: every page of the web interface links the source code of
   the running version (KEILA_SOURCE_URL, KEILA_SOURCE_REVISION), as
   required by section 13 of the AGPL.
+- Top bar: the file KEILA_TOP_BAR_PATH names is rendered above the menu on
+  every page of the web interface (an operator's shared bar), and the
+  menu's Keila brand carries data-endo-brand for that bar's CSS to hide.
 
 The extra/ directory is upstream's Keila Cloud code. It is not licensed
 under the AGPL (see extra/README.md), is left untouched by this fork and

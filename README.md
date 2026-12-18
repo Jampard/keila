@@ -12,9 +12,10 @@
 ## About this fork
 
 This is a modified version of Keila maintained by EklipseTech. It adds
-optional OpenID Connect single sign-on (see [docs/oidc-sso.md](docs/oidc-sso.md))
-and links the source of the running version on every page of the web
-interface. See
+optional OpenID Connect single sign-on (see [docs/oidc-sso.md](docs/oidc-sso.md)),
+links the source of the running version on every page of the web
+interface, and renders an operator's top bar above the menu
+(`KEILA_TOP_BAR_PATH`). See
 [NOTICE](NOTICE) for the full list of changes; everything below is
 upstream's README.
 
