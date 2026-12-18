@@ -19,8 +19,14 @@ defmodule KeilaWeb.TopBarTest do
 
   defp before_menu?(html) do
     {bar, _} = :binary.match(html, "endo-test-bar")
-    {menu, _} = :binary.match(html, ~s{id="main-menu"})
+    [{menu, _}] = Regex.run(~r{id="main-menu"|<header}, html, return: :index)
     bar < menu
+  end
+
+  defp assert_brand_marked(html) do
+    assert [_, brand] = Regex.run(~r{<div data-endo-brand[^>]*>(.*?)</div>}s, html)
+    assert brand =~ "Keila"
+    assert length(Regex.scan(~r{data-endo-brand}, html)) == 1
   end
 
   @tag :top_bar
@@ -41,6 +47,7 @@ defmodule KeilaWeb.TopBarTest do
     html = conn |> get(Routes.auth_path(conn, :login)) |> html_response(200)
     assert html =~ @bar
     assert before_menu?(html)
+    assert_brand_marked(html)
   end
 
   @tag :top_bar
@@ -59,8 +66,6 @@ defmodule KeilaWeb.TopBarTest do
     put_bar(html: @bar)
 
     html = conn |> get(Routes.project_path(conn, :index)) |> html_response(200)
-    assert [_, brand] = Regex.run(~r{<div data-endo-brand[^>]*>(.*?)</div>}s, html)
-    assert brand =~ "Keila"
-    assert length(Regex.scan(~r{data-endo-brand}, html)) == 1
+    assert_brand_marked(html)
   end
 end
