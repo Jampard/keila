@@ -464,6 +464,14 @@ source_link =
 
 config :keila, KeilaWeb.SourceLink, source_link
 
+top_bar =
+  case System.get_env("KEILA_TOP_BAR_PATH") do
+    path when path in [nil, ""] -> []
+    path -> [html: File.read!(path)]
+  end
+
+config :keila, KeilaWeb.TopBar, top_bar
+
 config :keila, Keila.Tenancy, secret: Keila.SecretEnv.get("KEILA_TENANCY_SECRET")
 
 # OIDC SSO

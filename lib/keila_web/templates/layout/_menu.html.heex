@@ -1,3 +1,4 @@
+<%!-- Modified by EklipseTech, 2026; see NOTICE. --%>
 <%= if @current_user do %>
   <aside class="flex bg-gray-800 overflow-y-auto">
     <div id="main-menu" class="container sm:h-screen sm:flex sm:flex-col">
@@ -22,7 +23,7 @@
           <span class="inline-flex h-6 w-6">{render_icon(:x)}</span>
         </label>
       </div>
-      <div class="shrink-0 grow-0 flex mx-4 text-white">
+      <div data-endo-brand class="shrink-0 grow-0 flex mx-4 text-white">
         <a href={Routes.project_path(@conn, :index)} class="flex items-center sm:h-24 my-4">
           <span class="flex justify-end h-10 w-10">
             {render_icon(:logo)}
@@ -170,7 +171,7 @@
   </aside>
 <% else %>
   <header class="bg-gray-900">
-    <div class="container my-4 text-emerald-500 flex justify-center">
+    <div data-endo-brand class="container my-4 text-emerald-500 flex justify-center">
       <a href={Routes.project_path(@conn, :index)} class="inline-flex items-start">
         <span class="flex h-11 w-11 -mr-1">
           {render_icon(:logo)}

@@ -1,0 +1,6 @@
+<%= if KeilaWeb.TopBar.present?() do %>
+  <div style="grid-column: 1 / -1">{Phoenix.HTML.raw(KeilaWeb.TopBar.html())}</div>
+  <style>
+    @media (min-width: 640px) { #main-menu { height: calc(100vh - var(--endo-mbar-h, 0px)); } }
+  </style>
+<% end %>

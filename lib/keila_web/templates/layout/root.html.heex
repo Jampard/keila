@@ -1,4 +1,4 @@
-<!DOCTYPE html>
+<!DOCTYPE html> <%!-- Modified by EklipseTech, 2026; see NOTICE. --%>
 <html lang={Gettext.get_locale()}>
   <head>
     <meta charset="utf-8" />
@@ -28,6 +28,7 @@
   </head>
   <%= if @current_user do %>
     <body class="grid grid-cols-1 sm:grid-cols-[16em,1fr]">
+      {render("_top_bar.html", assigns)}
       {render("_menu.html", assigns)}
       <div>
         {@inner_content}
@@ -36,6 +37,7 @@
     </body>
   <% else %>
     <body class="grid grid-cols-1">
+      {render("_top_bar.html", assigns)}
       {render("_menu.html", assigns)}
       {@inner_content}
       {render("_footer.html", assigns)}
