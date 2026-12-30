@@ -523,7 +523,7 @@ defmodule Keila.Mailings do
             campaign = %Campaign{} -> do_deliver_campaign(campaign)
           end
         end,
-        timeout: 60_000
+        timeout: 120_000
       )
 
     case result do

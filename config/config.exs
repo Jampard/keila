@@ -10,6 +10,8 @@ import Config
 
 config :keila, ecto_repos: [Keila.Repo]
 
+config :keila, Keila.Repo, timeout: 90_000
+
 config :keila, KeilaWeb.ContactsCsvExport, chunk_size: 100
 
 # Configures the endpoint
