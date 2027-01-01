@@ -123,6 +123,34 @@ defmodule Keila.TenancyTest do
       assert %User{email: "s1@shop.example.com"} = Auth.get_user(user_of("s1"))
     end
 
+    test "a live push gives the shop one double-opt-in signup form, read back by id" do
+      assert {:ok, :applied} = push!("acme", 1, "live", [member("s1")])
+
+      assert {:ok, %{signup_form_id: "nfrm_" <> _ = form_id}} = Tenancy.read("acme")
+      form = Keila.Contacts.get_form(form_id)
+      assert form.project_id == project_of("acme")
+      assert form.settings.double_opt_in_required
+      assert [%{field: :email, required: true}] = form.field_settings
+
+      assert {:ok, :applied} = push!("acme", 2, "live", [member("s1")])
+      assert {:ok, %{signup_form_id: ^form_id}} = Tenancy.read("acme")
+      assert [_one] = Keila.Contacts.get_project_forms(project_of("acme"))
+    end
+
+    test "a shop without a signup form gets one on its next higher push" do
+      assert {:ok, :applied} = push!("acme", 1, "live", [member("s1")])
+      {:ok, %{signup_form_id: form_id}} = Tenancy.read("acme")
+      Keila.Contacts.delete_form(form_id)
+      assert {:ok, %{signup_form_id: nil}} = Tenancy.read("acme")
+
+      assert {:ok, :ignored} = push!("acme", 1, "live", [member("s1")])
+      assert {:ok, %{signup_form_id: nil}} = Tenancy.read("acme")
+
+      assert {:ok, :applied} = push!("acme", 2, "live", [member("s1")])
+      assert {:ok, %{signup_form_id: "nfrm_" <> _ = fresh}} = Tenancy.read("acme")
+      refute fresh == form_id
+    end
+
     test "the same or a lower version is ignored" do
       push!("acme", 3, "live", [member("s1")])
 
@@ -193,10 +221,14 @@ defmodule Keila.TenancyTest do
 
     test "purged deletes the shop, never the Users, and leaves a tombstone" do
       push!("acme", 1, "live", [member("s1")])
-      %Row{project_id: project_id, account_id: account_id} = Repo.get_by!(Row, slug: "acme")
+
+      %Row{project_id: project_id, account_id: account_id, signup_form_id: form_id} =
+        Repo.get_by!(Row, slug: "acme")
+
       user_id = user_of("s1")
 
       assert {:ok, :applied} = push!("acme", 2, "purged", [])
+      assert nil == Keila.Contacts.get_form(form_id)
 
       assert {:error, :not_found} = Tenancy.read("acme")
       assert [] == Tenancy.list()
@@ -204,8 +236,13 @@ defmodule Keila.TenancyTest do
       assert nil == Repo.get(Account, account_id)
       assert Auth.get_user(user_id)
 
-      assert %Row{version: 2, state: "purged", project_id: nil, account_id: nil} =
-               Repo.get_by!(Row, slug: "acme")
+      assert %Row{
+               version: 2,
+               state: "purged",
+               project_id: nil,
+               account_id: nil,
+               signup_form_id: nil
+             } = Repo.get_by!(Row, slug: "acme")
 
       assert {:ok, :ignored} = push!("acme", 2, "live", [member("s1")])
       assert {:error, :not_found} = Tenancy.read("acme")

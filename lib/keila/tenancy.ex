@@ -285,12 +285,12 @@ defmodule Keila.Tenancy do
     change(
       held,
       Map.take(next, [:version, :state, :name, :domains])
-      |> Map.merge(%{project_id: nil, account_id: nil})
+      |> Map.merge(%{project_id: nil, account_id: nil, signup_form_id: nil})
     )
   end
 
   defp transition(held, next, iss) do
-    held = ensure_shop(held, next.name)
+    held = held |> ensure_shop(next.name) |> ensure_signup_form()
     group_id = project_group_id(held.project_id)
     shop = %{group_id: group_id, subs: Enum.map(next.members, & &1.sub)}
 
@@ -326,6 +326,29 @@ defmodule Keila.Tenancy do
 
     held
   end
+
+  defp ensure_signup_form(held = %Tenancy{signup_form_id: nil}) do
+    %{
+      "name" => "Newsletter sign-up",
+      "settings" => %{"double_opt_in_required" => true},
+      "field_settings" => [
+        %{
+          "field" => "email",
+          "label" => "Email",
+          "type" => "email",
+          "required" => true,
+          "cast" => true
+        }
+      ]
+    }
+    |> then(&Keila.Contacts.create_form(held.project_id, &1))
+    |> case do
+      {:ok, form} -> held |> change(%{signup_form_id: form.id}) |> Repo.update!()
+      {:error, reason} -> Repo.rollback(reason)
+    end
+  end
+
+  defp ensure_signup_form(held), do: held
 
   # accounts.group_id has no ON DELETE, so the Account row goes first; dropping its group then
   # cascades to the Project group, the Project and everything the Project owns. Users stay.
@@ -459,12 +482,24 @@ defmodule Keila.Tenancy do
   Reads back what Keila holds for `slug`; a purged or unknown slug is `:not_found`.
   """
   @spec read(String.t()) ::
-          {:ok, %{version: integer(), state: String.t(), members: [map()]}}
+          {:ok,
+           %{
+             version: integer(),
+             state: String.t(),
+             members: [map()],
+             signup_form_id: String.t() | nil
+           }}
           | {:error, :not_found | :no_merchant_issuer}
   def read(slug) do
     with {:ok, iss} <- merchant_issuer(),
          %Tenancy{state: state} = held when state != "purged" <- Repo.get_by(Tenancy, slug: slug) do
-      {:ok, %{version: held.version, state: held.state, members: read_members(held, iss)}}
+      {:ok,
+       %{
+         version: held.version,
+         state: held.state,
+         members: read_members(held, iss),
+         signup_form_id: held.signup_form_id
+       }}
     else
       {:error, _} = error -> error
       _purged_or_unknown -> {:error, :not_found}
